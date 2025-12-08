@@ -2,9 +2,10 @@
 
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { Suspense } from 'react'; // ★追加
 
-export default function AdminSettings() {
-  // URLの ?status=connected を取得するためのフック
+// ★中身のロジックを別コンポーネントに切り出します
+function SettingsContent() {
   const searchParams = useSearchParams();
   const status = searchParams.get('status');
   const isConnected = status === 'connected';
@@ -13,7 +14,6 @@ export default function AdminSettings() {
     <div className="p-10 max-w-2xl mx-auto">
       <header className="flex items-center justify-between mb-8">
         <h1 className="text-2xl font-bold">管理者設定</h1>
-        {/* ここに戻るボタンを追加 */}
         <Link 
           href="/" 
           className="text-blue-600 hover:underline text-sm font-bold"
@@ -22,7 +22,6 @@ export default function AdminSettings() {
         </Link>
       </header>
       
-      {/* 連携成功時のメッセージ */}
       {isConnected && (
         <div className="mb-6 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative">
           <strong className="font-bold">成功！ </strong>
@@ -33,7 +32,6 @@ export default function AdminSettings() {
       <div className="border p-6 rounded bg-white shadow-sm">
         <h2 className="text-xl font-semibold mb-4 flex items-center">
           Google Drive連携
-          {/* 現在の状態を表示 */}
           <span className={`ml-3 text-xs px-2 py-1 rounded-full ${isConnected ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'}`}>
             {isConnected ? '接続済み' : '未確認'}
           </span>
@@ -61,5 +59,14 @@ export default function AdminSettings() {
         </Link>
       </div>
     </div>
+  );
+}
+
+// ★メインの関数は、Suspenseで囲むだけの役割にします
+export default function AdminSettings() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <SettingsContent />
+    </Suspense>
   );
 }
