@@ -2,9 +2,9 @@
 
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Suspense } from 'react';
 
-function SettingsForm() {
+// export default にして、単純なコンポーネントとして定義します
+export default function SettingsContent() {
   const searchParams = useSearchParams();
   const status = searchParams.get('status');
   const isConnected = status === 'connected';
@@ -58,14 +58,5 @@ function SettingsForm() {
         </Link>
       </div>
     </div>
-  );
-}
-
-// Suspenseで囲んだものをエクスポート
-export default function AdminSettingsContent() {
-  return (
-    <Suspense fallback={<div className="p-10">Loading settings...</div>}>
-      <SettingsForm />
-    </Suspense>
   );
 }
