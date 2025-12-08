@@ -151,7 +151,26 @@ export default function Home() {
   };
 
   return (
+
+
     <div className="min-h-screen bg-white p-6">
+  {/* ナビゲーション */}
+      <div className="flex justify-between items-center mb-6">
+         {/* ★追加: 教科書貸出へのリンク */}
+         <Link href="/textbooks" className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition">
+             <span className="text-2xl">📚</span>
+             <div>
+                 <div className="font-bold text-yellow-800">教科書貸出センター</div>
+                 <div className="text-xs text-yellow-600">在庫確認・申請はこちら</div>
+             </div>
+         </Link>
+
+         {/* ログインID表示 */}
+         {/* <div className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
+             Logged in as: ...
+         </div> */}
+      </div>
+
       <header className="flex justify-between items-end mb-6 border-b pb-4">
         <h1 className="text-xl font-bold text-gray-800 bg-green-100 px-3 py-1 rounded-t border-b-2 border-green-500 inline-block">
           授業一覧
