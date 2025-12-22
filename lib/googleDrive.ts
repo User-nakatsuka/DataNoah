@@ -1,20 +1,24 @@
 import { google } from 'googleapis';
 import { createClient } from '@supabase/supabase-js';
 
+// ★ここ修正: SERVICE_ROLE_KEY を使う
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
 export async function getDriveClient() {
   // DBからリフレッシュトークンを取得
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('system_settings')
     .select('value')
     .eq('key', 'google_refresh_token')
     .single();
 
-  if (!data) throw new Error('Google Drive not connected');
+  if (error || !data) {
+    console.error("Token取得エラー:", error);
+    throw new Error('Google Drive not connected (No token found)');
+  }
 
   const oauth2Client = new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
@@ -25,6 +29,5 @@ export async function getDriveClient() {
     refresh_token: data.value
   });
 
-  // 自動でアクセストークンを再取得してくれる
   return google.drive({ version: 'v3', auth: oauth2Client });
 }
