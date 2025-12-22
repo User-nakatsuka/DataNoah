@@ -36,13 +36,19 @@ export default function ResourceDetail() {
     init();
   }, [params.contentId]);
 
-  const fetchData = async (contentId: string) => {
-    const { data: s } = await supabase.from('content_sections').select('*').eq('content_id', contentId).order('created_at');
+const fetchData = async (contentId: string) => {
+    console.log("🔍 データ取得開始: ContentID =", contentId);
+
+    // セクション取得
+    const { data: s, error: sErr } = await supabase.from('content_sections').select('*').eq('content_id', contentId).order('created_at');
+    console.log("  - セクション:", s, "エラー:", sErr);
     setSections(s || []);
-    const { data: f } = await supabase.from('files').select('*').eq('content_id', contentId);
+
+    // ファイル取得
+    const { data: f, error: fErr } = await supabase.from('files').select('*').eq('content_id', contentId);
+    console.log("  - ファイル:", f, "エラー:", fErr); // ★ここに注目
     setFiles(f || []);
   };
-
 
   // ファイル名変更機能
   const handleRenameFile = async (fileId: string, currentName: string) => {
