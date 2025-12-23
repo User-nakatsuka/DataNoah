@@ -7,9 +7,8 @@ const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env
 export async function POST(request: Request) {
   try {
     const { rental_id, action, textbook_id } = await request.json();
-    // action: 'approve' | 'reject' | 'return'
-
-    // 1. レンタル情報の取得
+    
+    // 現在の状況を取得
     const { data: rental } = await supabase.from('rentals').select('*, textbooks(*)').eq('id', rental_id).single();
     if (!rental) throw new Error('Rental not found');
 
@@ -17,40 +16,45 @@ export async function POST(request: Request) {
     let mailSubject = '';
     let mailBody = '';
 
-    // 2. アクション別の処理
+    // --- アクション分岐 ---
+
     if (action === 'approve') {
-      // 在庫チェック
-      if (rental.textbooks.available_quantity <= 0) throw new Error('在庫がありません');
+      // ★在庫チェック & 減算
+      if (rental.textbooks.available_quantity <= 0) {
+          throw new Error('在庫が0冊のため承認できません');
+      }
       
-      // 在庫を減らす
+      // 在庫を1減らす
       await supabase.from('textbooks').update({ 
         available_quantity: rental.textbooks.available_quantity - 1 
       }).eq('id', textbook_id);
       
       newStatus = 'approved';
-      mailSubject = '【教科書貸出】申請が承認されました';
-      mailBody = `教科書「${rental.textbooks.title}」の貸出が承認されました。\n指定の場所まで受け取りに来てください。\n返却期限: ${rental.textbooks.return_deadline}`;
+      mailSubject = '【承認】教科書の貸出が承認されました';
+      mailBody = `教科書「${rental.textbooks.title}」の貸出が承認されました。\n受け取りに来てください。`;
+
+    } else if (action === 'return') {
+      // ★在庫を1戻す (まだ返却済みになっていない場合のみ)
+      if (rental.status === 'approved') {
+          await supabase.from('textbooks').update({ 
+            available_quantity: rental.textbooks.available_quantity + 1 
+          }).eq('id', textbook_id);
+      }
+      
+      newStatus = 'returned';
+      // 返却時はメールを送らない設定
 
     } else if (action === 'reject') {
       newStatus = 'rejected';
-      mailSubject = '【教科書貸出】申請が却下されました';
-      mailBody = `教科書「${rental.textbooks.title}」の貸出申請は却下されました。`;
-
-    } else if (action === 'return') {
-      // 在庫を戻す
-      await supabase.from('textbooks').update({ 
-        available_quantity: rental.textbooks.available_quantity + 1 
-      }).eq('id', textbook_id);
-      
-      newStatus = 'returned';
-      // 返却完了メールは任意（ここでは送らない）
+      mailSubject = '【却下】貸出申請が却下されました';
+      mailBody = `教科書「${rental.textbooks.title}」の申請は却下されました。`;
     }
 
-    // 3. ステータス更新
+    // ステータス更新
     await supabase.from('rentals').update({ status: newStatus }).eq('id', rental_id);
 
-    // 4. メール送信 (Nodemailer)
-    if ((action === 'approve' || action === 'reject') && process.env.GMAIL_USER) {
+    // 学生へメール通知
+    if (mailSubject && process.env.GMAIL_USER) {
         const transporter = nodemailer.createTransport({
             service: 'gmail',
             auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASS },

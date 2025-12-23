@@ -13,12 +13,12 @@ export default function TextbookPage() {
   const [userEmail, setUserEmail] = useState('');
   const [textbooks, setTextbooks] = useState<any[]>([]);
   
-  // 管理者用: 全履歴
   const [adminRentals, setAdminRentals] = useState<any[]>([]);
-  // 自分用: 自分の申請状況
   const [myRentals, setMyRentals] = useState<any[]>([]);
 
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [showModal, setShowModal] = useState(false); // 追加・編集兼用モーダル
+  const [editingBook, setEditingBook] = useState<any>(null); // 編集中の本
+  
   const [showAdminModal, setShowAdminModal] = useState(false);
 
   useEffect(() => {
@@ -37,15 +37,15 @@ export default function TextbookPage() {
   }, []);
 
   const fetchData = async (email: string, currentRole: string) => {
-    // 1. 教科書一覧
+    // 1. 教科書一覧 (授業期順)
     const { data: t } = await supabase.from('textbooks').select('*').order('term', { ascending: false });
     setTextbooks(t || []);
     
-    // 2. 自分の申請状況 (ボタンの出し分け用)
+    // 2. 自分の申請状況
     const { data: my } = await supabase.from('rentals').select('*').eq('user_email', email);
     setMyRentals(my || []);
 
-    // 3. 管理者なら全履歴も取得
+    // 3. 管理者用履歴
     if (currentRole === 'admin') {
         const { data: r } = await supabase
             .from('rentals')
@@ -74,37 +74,51 @@ export default function TextbookPage() {
     });
   };
 
-  // 教科書追加
-  const handleCreate = async (e: React.FormEvent) => {
+  // 保存処理 (新規作成 & 更新)
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
+    
     const file = (form.elements.namedItem('image') as HTMLInputElement).files?.[0];
-    let imageData = null;
+    let imageData = undefined;
 
     if (file) {
         try { imageData = await compressImage(file); } catch { alert('画像処理失敗'); return; }
+    } else if (!editingBook) {
+        imageData = null; // 新規で画像なし
     }
 
-    const body = {
+    const body: any = {
       title: (form.elements.namedItem('title') as HTMLInputElement).value,
       term: (form.elements.namedItem('term') as HTMLInputElement).value,
       instructor: (form.elements.namedItem('instructor') as HTMLInputElement).value,
       total_quantity: Number((form.elements.namedItem('quantity') as HTMLInputElement).value),
       return_deadline: (form.elements.namedItem('deadline') as HTMLInputElement).value,
-      image_data: imageData
     };
 
-    const res = await fetch('/api/textbooks/create', { method: 'POST', body: JSON.stringify(body) });
+    if (imageData !== undefined) body.image_data = imageData;
+
+    let res;
+    if (editingBook) {
+        // 更新
+        body.id = editingBook.id;
+        res = await fetch('/api/textbooks/update', { method: 'POST', body: JSON.stringify(body) });
+    } else {
+        // 新規
+        res = await fetch('/api/textbooks/create', { method: 'POST', body: JSON.stringify(body) });
+    }
+
     if(res.ok) {
-        alert('登録しました');
-        setShowAddModal(false);
+        alert(editingBook ? '更新しました' : '登録しました');
+        setShowModal(false);
+        setEditingBook(null);
         fetchData(userEmail, role);
     } else {
         alert('エラーが発生しました');
     }
   };
 
-  // ★追加: 教科書削除 (管理者のみ)
+  // 教科書削除
   const handleDeleteTextbook = async (id: string, title: string) => {
     if(!confirm(`「${title}」を削除しますか？\nこれまでの貸出履歴も全て消えます。`)) return;
     const res = await fetch('/api/textbooks/delete', { method: 'POST', body: JSON.stringify({ id }) });
@@ -131,7 +145,7 @@ export default function TextbookPage() {
     }
   };
 
-  // ★追加: 申請キャンセル (閲覧者用)
+  // 申請キャンセル
   const handleCancel = async (rentalId: string) => {
     if(!confirm('申請を取り消しますか？')) return;
     const res = await fetch('/api/textbooks/cancel', { method: 'POST', body: JSON.stringify({ rental_id: rentalId }) });
@@ -184,7 +198,10 @@ export default function TextbookPage() {
                                 </span>
                             )}
                         </button>
-                        <button onClick={() => setShowAddModal(true)} className="bg-blue-600 text-white px-4 py-2 rounded font-bold hover:bg-blue-700 transition">
+                        <button 
+                            onClick={() => { setEditingBook(null); setShowModal(true); }}
+                            className="bg-blue-600 text-white px-4 py-2 rounded font-bold hover:bg-blue-700 transition"
+                        >
                             + 教科書登録
                         </button>
                     </>
@@ -196,20 +213,28 @@ export default function TextbookPage() {
             {textbooks.length === 0 && <div className="col-span-full text-center py-10 text-gray-500">登録されている教科書はありません。</div>}
             
             {textbooks.map(book => {
-                // 自分の申請状態を確認
                 const myRequest = myRentals.find(r => r.textbook_id === book.id && (r.status === 'pending' || r.status === 'approved'));
                 
                 return (
                     <div key={book.id} className="bg-white rounded-lg shadow overflow-hidden flex flex-col group hover:shadow-lg transition relative">
-                        {/* ★追加: 管理者用削除ボタン */}
+                        {/* ★復活: 管理者用ボタン (編集・削除) */}
                         {role === 'admin' && (
-                            <button 
-                                onClick={() => handleDeleteTextbook(book.id, book.title)}
-                                className="absolute top-2 left-2 bg-white bg-opacity-80 text-gray-500 p-1 rounded-full hover:bg-red-500 hover:text-white z-10"
-                                title="教科書を削除"
-                            >
-                                🗑️
-                            </button>
+                            <div className="absolute top-2 left-2 z-10 flex gap-1">
+                                <button 
+                                    onClick={() => handleDeleteTextbook(book.id, book.title)}
+                                    className="bg-white bg-opacity-90 text-gray-500 p-1.5 rounded-full hover:bg-red-500 hover:text-white shadow"
+                                    title="削除"
+                                >
+                                    🗑️
+                                </button>
+                                <button 
+                                    onClick={() => { setEditingBook(book); setShowModal(true); }}
+                                    className="bg-white bg-opacity-90 text-gray-500 p-1.5 rounded-full hover:bg-blue-500 hover:text-white shadow"
+                                    title="編集"
+                                >
+                                    ✏️
+                                </button>
+                            </div>
                         )}
                         
                         <div className="h-48 bg-gray-200 flex items-center justify-center overflow-hidden relative">
@@ -242,14 +267,13 @@ export default function TextbookPage() {
                             </div>
 
                             <div className="mt-4 pt-4 border-t text-center">
-                                {/* ★ボタンの出し分けロジック */}
                                 {myRequest ? (
                                     myRequest.status === 'pending' ? (
                                         <button 
                                             onClick={() => handleCancel(myRequest.id)}
-                                            className="w-full bg-yellow-500 text-white py-2 rounded hover:bg-yellow-600 transition font-bold"
+                                            className="w-full bg-yellow-100 text-yellow-700 border border-yellow-300 py-2 rounded font-bold hover:bg-yellow-200 transition"
                                         >
-                                            申請をキャンセル
+                                            申請済み (キャンセル)
                                         </button>
                                     ) : (
                                         <button disabled className="w-full bg-blue-100 text-blue-800 py-2 rounded font-bold cursor-default">
@@ -265,7 +289,7 @@ export default function TextbookPage() {
                                     </button>
                                 ) : (
                                     <button disabled className="w-full bg-gray-300 text-gray-500 py-2 rounded cursor-not-allowed font-bold">
-                                        在庫なし
+                                        在庫なし (貸出不可)
                                     </button>
                                 )}
                             </div>
@@ -275,32 +299,68 @@ export default function TextbookPage() {
             })}
         </div>
 
-        {/* 追加モーダル */}
-        {showAddModal && (
+        {/* --- モーダル: 教科書 追加/編集 (兼用) --- */}
+        {showModal && (
             <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-                <form onSubmit={handleCreate} className="bg-white p-6 rounded w-[500px] shadow-lg">
-                    <h3 className="font-bold text-lg mb-4 border-b pb-2">新規教科書登録</h3>
+                <form onSubmit={handleSave} className="bg-white p-6 rounded w-[500px] shadow-lg">
+                    <h3 className="font-bold text-lg mb-4 border-b pb-2">
+                        {editingBook ? '教科書情報を編集' : '新規教科書登録'}
+                    </h3>
+                    
                     <label className="block text-xs font-bold mb-1">教科書名・授業名</label>
-                    <input name="title" required className="w-full border p-2 mb-3 rounded" />
+                    <input 
+                        name="title" required 
+                        className="w-full border p-2 mb-3 rounded" 
+                        defaultValue={editingBook?.title || ''}
+                    />
+                    
                     <div className="flex gap-2 mb-3">
-                        <div className="flex-1"><label className="block text-xs font-bold mb-1">授業期</label><input name="term" className="w-full border p-2 rounded" required /></div>
-                        <div className="flex-1"><label className="block text-xs font-bold mb-1">担当教官</label><input name="instructor" className="w-full border p-2 rounded" /></div>
+                        <div className="flex-1">
+                            <label className="block text-xs font-bold mb-1">授業期</label>
+                            <input name="term" className="w-full border p-2 rounded" required defaultValue={editingBook?.term || ''} />
+                        </div>
+                        <div className="flex-1">
+                            <label className="block text-xs font-bold mb-1">担当教官</label>
+                            <input name="instructor" className="w-full border p-2 rounded" defaultValue={editingBook?.instructor || ''} />
+                        </div>
                     </div>
+
                     <div className="flex gap-2 mb-3">
-                        <div className="w-1/3"><label className="block text-xs font-bold mb-1">冊数</label><input name="quantity" type="number" defaultValue="1" className="w-full border p-2 rounded" /></div>
-                        <div className="w-2/3"><label className="block text-xs font-bold mb-1">返却期限</label><input name="deadline" type="date" className="w-full border p-2 rounded" required /></div>
+                        <div className="w-1/3">
+                            <label className="block text-xs font-bold mb-1">冊数</label>
+                            <input 
+                                name="quantity" type="number" 
+                                className="w-full border p-2 rounded" 
+                                defaultValue={editingBook?.total_quantity || 1}
+                            />
+                        </div>
+                        <div className="w-2/3">
+                            <label className="block text-xs font-bold mb-1">返却期限</label>
+                            <input 
+                                name="deadline" type="date" 
+                                className="w-full border p-2 rounded" required 
+                                defaultValue={editingBook?.return_deadline || ''}
+                            />
+                        </div>
                     </div>
-                    <label className="block text-xs font-bold mb-1">表紙写真</label>
+
+                    <label className="block text-xs font-bold mb-1">
+                        表紙写真
+                        {editingBook && <span className="font-normal text-gray-400 ml-1">(変更する場合のみ選択)</span>}
+                    </label>
                     <input name="image" type="file" accept="image/*" className="mb-6 w-full text-sm" />
+                    
                     <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setShowAddModal(false)} className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300">キャンセル</button>
-                        <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">登録</button>
+                        <button type="button" onClick={() => { setShowModal(false); setEditingBook(null); }} className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300">キャンセル</button>
+                        <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                            {editingBook ? '更新' : '登録'}
+                        </button>
                     </div>
                 </form>
             </div>
         )}
 
-        {/* 管理パネル */}
+        {/* --- モーダル: 管理パネル (Admin) --- */}
         {showAdminModal && (
             <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
                 <div className="bg-white p-6 rounded w-[900px] max-h-[85vh] flex flex-col shadow-lg">
